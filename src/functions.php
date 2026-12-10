@@ -200,10 +200,11 @@ function async(callable $function): callable
                     $reject($exception);
                 } finally {
                     assert($fiber instanceof \Fiber);
-                    FiberMap::unsetPromise($fiber);
+                    FiberMap::unregister($fiber);
                 }
             });
 
+            FiberMap::register($fiber);
             $fiber->start();
         }, function () use (&$fiber): void {
             assert($fiber instanceof \Fiber);
@@ -214,7 +215,7 @@ function async(callable $function): callable
         });
 
         $lowLevelFiber = \Fiber::getCurrent();
-        if ($lowLevelFiber !== null) {
+        if ($lowLevelFiber !== null && FiberMap::isRegistered($lowLevelFiber)) {
             FiberMap::setPromise($lowLevelFiber, $promise);
         }
 
