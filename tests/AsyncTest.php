@@ -6,6 +6,7 @@ use React;
 use React\EventLoop\Loop;
 use React\Promise\Deferred;
 use React\Promise\Promise;
+use React\Promise\PromiseInterface;
 use function React\Async\async;
 use function React\Async\await;
 use function React\Promise\all;
@@ -266,5 +267,41 @@ class AsyncTest extends TestCase
         assert(method_exists($promise, 'cancel'));
         $promise->cancel();
         await($promise);
+    }
+
+    public function testAsyncCalledFromFiberThatDoesNotAwaitReturnedPromiseDoesNotKeepReferenceToPromise(): void
+    {
+        $deferred = new Deferred();
+        $promise = null;
+
+        $fiber = new \Fiber(function () use ($deferred, &$promise): void {
+            $promise = async(fn () => await($deferred->promise()))();
+        });
+        $fiber->start();
+
+        $deferred->resolve(42);
+        $this->assertTrue($fiber->isTerminated());
+
+        assert($promise instanceof PromiseInterface);
+        $reference = \WeakReference::create($promise);
+        $promise = null;
+        gc_collect_cycles();
+
+        $this->assertNull($reference->get());
+    }
+
+    public function testAsyncCalledFromEventLoopWhileAwaitIsBlockingDoesNotKeepReferenceToPromise(): void
+    {
+        $reference = null;
+
+        await(new Promise(function (callable $resolve) use (&$reference): void {
+            Loop::futureTick(function () use ($resolve, &$reference): void {
+                $reference = \WeakReference::create(async(fn () => 42)());
+                $resolve(null);
+            });
+        }));
+
+        assert($reference instanceof \WeakReference);
+        $this->assertNull($reference->get());
     }
 }

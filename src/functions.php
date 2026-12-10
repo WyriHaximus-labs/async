@@ -194,13 +194,16 @@ function async(callable $function): callable
         /** @var PromiseInterface<T> $promise*/
         $promise = new Promise(function (callable $resolve, callable $reject) use ($function, $args, &$fiber): void {
             $fiber = new \Fiber(function () use ($resolve, $reject, $function, $args, &$fiber): void {
+                // register from inside the fiber, so nothing is left behind if it fails to start
+                assert($fiber instanceof \Fiber);
+                FiberMap::register($fiber);
+
                 try {
                     $resolve($function(...$args));
                 } catch (\Throwable $exception) {
                     $reject($exception);
                 } finally {
-                    assert($fiber instanceof \Fiber);
-                    FiberMap::unsetPromise($fiber);
+                    FiberMap::unregister($fiber);
                 }
             });
 
@@ -214,7 +217,7 @@ function async(callable $function): callable
         });
 
         $lowLevelFiber = \Fiber::getCurrent();
-        if ($lowLevelFiber !== null) {
+        if ($lowLevelFiber !== null && FiberMap::isRegistered($lowLevelFiber)) {
             FiberMap::setPromise($lowLevelFiber, $promise);
         }
 
